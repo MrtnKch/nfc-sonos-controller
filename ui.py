@@ -227,6 +227,34 @@ PLAY_PAGE_TEMPLATE = """
             cursor: not-allowed;
         }
         
+        .stop-btn {
+            width: 100%;
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            padding: 18px;
+            font-size: 20px;
+            font-weight: 700;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(255, 107, 107, 0.4);
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        .stop-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 107, 107, 0.6);
+        }
+        
+        .stop-btn:active {
+            transform: translateY(0);
+        }
+        
         .status-message {
             text-align: center;
             padding: 15px;
@@ -338,6 +366,11 @@ PLAY_PAGE_TEMPLATE = """
                     🔊 +2
                 </button>
             </div>
+            {% if show_stop %}
+            <button class="stop-btn" onclick="stopPlayback()" id="stop-btn">
+                ⏸ Stoppen
+            </button>
+            {% endif %}
         </div>
         {% endif %}
     </div>
@@ -386,6 +419,30 @@ PLAY_PAGE_TEMPLATE = """
                     document.getElementById('vol-down').disabled = false;
                 });
         }
+        
+        function stopPlayback() {
+            const stopBtn = document.getElementById('stop-btn');
+            if (stopBtn) {
+                stopBtn.disabled = true;
+                stopBtn.textContent = '⏳ Stoppe...';
+            }
+            
+            fetch(`/stop?room=${room}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        // Seite neu laden um Status zu aktualisieren
+                        window.location.reload();
+                    }
+                })
+                .catch(err => {
+                    console.error('Stop failed:', err);
+                    if (stopBtn) {
+                        stopBtn.disabled = false;
+                        stopBtn.textContent = '⏸ Stoppen';
+                    }
+                });
+        }
     </script>
 </body>
 </html>
@@ -395,87 +452,354 @@ def register_routes(app, service, rooms):
     
     @app.route('/')
     def index():
-        """Hauptseite mit Übersicht"""
+        """Dashboard mit Übersicht aller Räume"""
         return """
         <!DOCTYPE html>
         <html lang="de">
         <head>
             <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>NFC Sonos Controller</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+            <title>Sonos Dashboard</title>
             <style>
+                * {
+                    margin: 0;
+                    padding: 0;
+                    box-sizing: border-box;
+                }
+                
                 body {
                     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-                    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                    background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
                     min-height: 100vh;
-                    padding: 40px 20px;
+                    padding: 20px;
                 }
-                .container {
-                    max-width: 800px;
+                
+                .header {
+                    text-align: center;
+                    color: white;
+                    margin-bottom: 40px;
+                    animation: fadeIn 0.5s ease;
+                }
+                
+                .header h1 {
+                    font-size: 36px;
+                    font-weight: 700;
+                    margin-bottom: 10px;
+                    text-shadow: 0 2px 10px rgba(0,0,0,0.2);
+                }
+                
+                .header p {
+                    font-size: 16px;
+                    opacity: 0.9;
+                }
+                
+                .rooms-grid {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+                    gap: 20px;
+                    max-width: 1200px;
                     margin: 0 auto;
+                }
+                
+                .room-card {
                     background: white;
                     border-radius: 20px;
-                    padding: 40px;
-                    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-                }
-                h1 { color: #333; margin-bottom: 30px; }
-                .room-grid {
-                    display: grid;
-                    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-                    gap: 20px;
-                    margin-top: 30px;
-                }
-                .room-card {
-                    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-                    color: white;
-                    padding: 30px;
-                    border-radius: 15px;
-                    text-align: center;
+                    padding: 25px;
+                    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+                    transition: all 0.3s ease;
+                    animation: slideUp 0.5s ease;
                     cursor: pointer;
-                    transition: transform 0.3s;
-                    text-decoration: none;
                 }
+                
                 .room-card:hover {
                     transform: translateY(-5px);
+                    box-shadow: 0 15px 40px rgba(0,0,0,0.3);
                 }
-                .room-icon { font-size: 40px; margin-bottom: 10px; }
-                .room-name { font-size: 18px; font-weight: 600; }
+                
+                .room-header {
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    margin-bottom: 20px;
+                }
+                
+                .room-icon {
+                    font-size: 40px;
+                }
+                
+                .room-name {
+                    font-size: 24px;
+                    font-weight: 700;
+                    color: #333;
+                }
+                
+                .room-status {
+                    display: inline-block;
+                    padding: 5px 12px;
+                    border-radius: 20px;
+                    font-size: 12px;
+                    font-weight: 600;
+                    text-transform: uppercase;
+                }
+                
+                .status-playing {
+                    background: #e8f5e9;
+                    color: #2e7d32;
+                }
+                
+                .status-stopped {
+                    background: #f5f5f5;
+                    color: #999;
+                }
+                
+                .status-loading {
+                    background: #fff3e0;
+                    color: #f57c00;
+                }
+                
+                .now-playing {
+                    margin-top: 15px;
+                    padding-top: 15px;
+                    border-top: 2px solid #f5f5f5;
+                }
+                
+                .track-title {
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: #333;
+                    margin-bottom: 5px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                
+                .track-artist {
+                    font-size: 14px;
+                    color: #666;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                
+                .volume-info {
+                    margin-top: 10px;
+                    font-size: 14px;
+                    color: #4facfe;
+                    font-weight: 600;
+                }
+                
+                .loading-spinner {
+                    display: inline-block;
+                    width: 20px;
+                    height: 20px;
+                    border: 3px solid #f3f3f3;
+                    border-top: 3px solid #4facfe;
+                    border-radius: 50%;
+                    animation: spin 1s linear infinite;
+                }
+                
+                .error-message {
+                    text-align: center;
+                    padding: 20px;
+                    background: white;
+                    border-radius: 15px;
+                    color: #c62828;
+                    max-width: 500px;
+                    margin: 0 auto;
+                }
+                
+                @keyframes fadeIn {
+                    from { opacity: 0; }
+                    to { opacity: 1; }
+                }
+                
+                @keyframes slideUp {
+                    from {
+                        opacity: 0;
+                        transform: translateY(20px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+                
+                @keyframes spin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+                
+                @media (max-width: 768px) {
+                    .rooms-grid {
+                        grid-template-columns: 1fr;
+                    }
+                    
+                    .header h1 {
+                        font-size: 28px;
+                    }
+                }
             </style>
         </head>
         <body>
-            <div class="container">
-                <h1>🎵 NFC Sonos Controller</h1>
-                <p>Wähle einen Raum für Details:</p>
-                <div class="room-grid">
-                    <a href="/favorites?room=buero" class="room-card">
-                        <div class="room-icon">💼</div>
-                        <div class="room-name">Büro</div>
-                    </a>
-                    <a href="/favorites?room=kueche" class="room-card">
-                        <div class="room-icon">🍳</div>
-                        <div class="room-name">Küche</div>
-                    </a>
-                    <a href="/favorites?room=bad" class="room-card">
-                        <div class="room-icon">🛁</div>
-                        <div class="room-name">Bad</div>
-                    </a>
-                    <a href="/favorites?room=schlafzimmer" class="room-card">
-                        <div class="room-icon">🛏️</div>
-                        <div class="room-name">Schlafzimmer</div>
-                    </a>
-                    <a href="/favorites?room=leni" class="room-card">
-                        <div class="room-icon">🧸</div>
-                        <div class="room-name">Lenis Zimmer</div>
-                    </a>
-                    <a href="/favorites?room=wohnzimmer" class="room-card">
-                        <div class="room-icon">🛋️</div>
-                        <div class="room-name">Wohnzimmer</div>
-                    </a>
+            <div class="header">
+                <h1>🎵 Sonos Dashboard</h1>
+                <p>Übersicht aller Räume</p>
+            </div>
+            
+            <div class="rooms-grid" id="rooms-grid">
+                <div class="error-message">
+                    <div class="loading-spinner"></div>
+                    <p style="margin-top: 10px;">Lade Räume...</p>
                 </div>
             </div>
+            
+            <script>
+                const rooms = {
+                    'buero': { name: 'Büro', icon: '💼' },
+                    'bad': { name: 'Bad', icon: '🛁' },
+                    'kueche': { name: 'Küche', icon: '🍳' },
+                    'schlafzimmer': { name: 'Schlafzimmer', icon: '🛏️' },
+                    'leni': { name: 'Lenis Zimmer', icon: '🧸' },
+                    'wohnzimmer': { name: 'Wohnzimmer', icon: '🛋️' }
+                };
+                
+                async function loadRooms() {
+                    const grid = document.getElementById('rooms-grid');
+                    grid.innerHTML = '';
+                    
+                    for (const [roomKey, roomInfo] of Object.entries(rooms)) {
+                        const card = createRoomCard(roomKey, roomInfo);
+                        grid.appendChild(card);
+                        loadRoomStatus(roomKey, card);
+                    }
+                }
+                
+                function createRoomCard(roomKey, roomInfo) {
+                    const card = document.createElement('div');
+                    card.className = 'room-card';
+                    card.onclick = () => window.location.href = `/room/${roomKey}`;
+                    
+                    card.innerHTML = `
+                        <div class="room-header">
+                            <div>
+                                <div class="room-icon">${roomInfo.icon}</div>
+                                <div class="room-name">${roomInfo.name}</div>
+                            </div>
+                            <span class="room-status status-loading">
+                                <div class="loading-spinner"></div>
+                            </span>
+                        </div>
+                        <div class="now-playing" id="playing-${roomKey}" style="display: none;">
+                            <div class="track-title" id="title-${roomKey}">-</div>
+                            <div class="track-artist" id="artist-${roomKey}">-</div>
+                            <div class="volume-info" id="volume-${roomKey}">🔊 -</div>
+                        </div>
+                    `;
+                    
+                    return card;
+                }
+                
+                async function loadRoomStatus(roomKey, card) {
+                    try {
+                        const response = await fetch(`/current_track?room=${roomKey}`);
+                        const data = await response.json();
+                        
+                        const statusBadge = card.querySelector('.room-status');
+                        const nowPlaying = card.querySelector(`#playing-${roomKey}`);
+                        const titleEl = card.querySelector(`#title-${roomKey}`);
+                        const artistEl = card.querySelector(`#artist-${roomKey}`);
+                        const volumeEl = card.querySelector(`#volume-${roomKey}`);
+                        
+                        if (!data.error && data.state === 'PLAYING') {
+                            statusBadge.className = 'room-status status-playing';
+                            statusBadge.textContent = '▶ Läuft';
+                            
+                            nowPlaying.style.display = 'block';
+                            titleEl.textContent = data.title || 'Unbekannt';
+                            artistEl.textContent = data.artist || '';
+                            volumeEl.textContent = `🔊 ${data.volume}%`;
+                        } else {
+                            statusBadge.className = 'room-status status-stopped';
+                            statusBadge.textContent = '⏸ Gestoppt';
+                            nowPlaying.style.display = 'none';
+                        }
+                    } catch (error) {
+                        console.error(`Fehler beim Laden von ${roomKey}:`, error);
+                        const statusBadge = card.querySelector('.room-status');
+                        statusBadge.className = 'room-status status-stopped';
+                        statusBadge.textContent = '⚠ Offline';
+                    }
+                }
+                
+                // Initial laden
+                loadRooms();
+                
+                // Auto-refresh alle 10 Sekunden
+                setInterval(loadRooms, 10000);
+            </script>
         </body>
         </html>
         """
+    
+    @app.route('/room/<room_key>')
+    def room_detail(room_key):
+        """Raum-Detail-Seite mit Steuerung (ohne erneutes Abspielen)"""
+        if room_key not in rooms:
+            return "Raum nicht gefunden", 404
+        
+        room_display = rooms[room_key]
+        speaker = service.get_speaker(room_key)
+        
+        if not speaker:
+            return render_template_string(PLAY_PAGE_TEMPLATE,
+                error=f'Raum "{room_key}" nicht erreichbar',
+                room=room_key,
+                room_display=room_display,
+                volume=0,
+                track_title="Offline",
+                track_artist="",
+                logo_url=None,
+                show_stop=False
+            ), 503
+        
+        try:
+            # Aktuellen Status holen (OHNE neu abzuspielen!)
+            track = speaker.get_current_track_info()
+            transport = speaker.get_current_transport_info()
+            
+            # Versuche Logo zu laden falls Track-Titel verfügbar
+            logo_url = None
+            track_title = track.get('title', 'Nichts')
+            if track_title and track_title != 'Nichts':
+                logo_url = get_radio_logo(track_title)
+            
+            is_playing = transport.get('current_transport_state') == 'PLAYING'
+            
+            return render_template_string(PLAY_PAGE_TEMPLATE,
+                error=None,
+                room=room_key,
+                room_display=room_display,
+                favorite_name=None,
+                status_message=None,
+                volume=speaker.volume,
+                track_title=track_title,
+                track_artist=track.get('artist', ''),
+                logo_url=logo_url,
+                show_stop=is_playing
+            )
+            
+        except Exception as e:
+            logging.error(f"Fehler beim Laden von Raum {room_key}: {e}")
+            return render_template_string(PLAY_PAGE_TEMPLATE,
+                error=str(e),
+                room=room_key,
+                room_display=room_display,
+                volume=0,
+                track_title="Fehler",
+                track_artist="",
+                logo_url=None,
+                show_stop=False
+            ), 500
     
     @app.route('/play', methods=['GET'])
     def play_music():
