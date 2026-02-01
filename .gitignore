@@ -1,0 +1,16 @@
+# Python
+__pychache__/
+*.pyc
+
+# Virtualenv / Secrets
+venv/
+.env
+.env.*
+
+# Local user cache
+.cache-*
+
+# Logs
+*.log
+.idea/
+.vscode/
